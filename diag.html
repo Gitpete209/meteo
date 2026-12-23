@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Diagnostic installation</title>
+<style>
+  body { font-family: system-ui, sans-serif; padding: 16px; background: #0f172a; color: #e2e8f0; }
+  li { margin: 8px 0; line-height: 1.4; }
+  button { font: inherit; padding: 12px 16px; border-radius: 12px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h2>Diagnostic</h2>
+<ul id="res"></ul>
+<button id="btn" hidden>Installer l'application</button>
+
+<script>
+const res = document.getElementById("res");
+function log(ok, txt) {
+  const li = document.createElement("li");
+  li.textContent = (ok === true ? "✅ " : ok === false ? "❌ " : "ℹ️ ") + txt;
+  res.appendChild(li);
+}
+
+let evt = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  evt = e;
+  log(true, "Chrome estime la page installable (événement reçu). Utilisez le bouton ci-dessous.");
+  const b = document.getElementById("btn");
+  b.hidden = false;
+  b.onclick = () => evt.prompt();
+});
+window.addEventListener("appinstalled", () => log(true, "Application installée."));
+
+(async () => {
+  log(location.protocol === "https:", "Adresse en HTTPS : " + location.protocol);
+  log(null, "Déjà lancée comme appli (standalone) : " + matchMedia("(display-mode: standalone)").matches);
+
+  try {
+    const r = await fetch("manifest.webmanifest", { cache: "no-store" });
+    log(r.ok, "Manifeste : HTTP " + r.status + ", type " + r.headers.get("content-type"));
+    const m = await r.json();
+    log(!!(m.name || m.short_name), "Nom : " + (m.name || m.short_name));
+    log(["standalone", "fullscreen", "minimal-ui"].includes(m.display), "display : " + m.display);
+    log(!!m.start_url, "start_url : " + m.start_url);
+    for (const ic of m.icons || []) {
+      await new Promise(fin => {
+        const im = new Image();
+        im.onload = () => { log(true, "Icône " + ic.src + " : " + im.naturalWidth + "×" + im.naturalHeight + " (déclarée " + ic.sizes + ", " + ic.purpose + ")"); fin(); };
+        im.onerror = () => { log(false, "Icône illisible : " + ic.src); fin(); };
+        im.src = new URL(ic.src, location.href).href;
+      });
+    }
+  } catch (e) {
+    log(false, "Manifeste illisible : " + e.message);
+  }
+
+  if (!("serviceWorker" in navigator)) { log(false, "Pas de service worker sur ce navigateur."); return; }
+  try {
+    await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    log(true, "Service worker actif, état : " + (reg.active && reg.active.state));
+    log(null, "Caches : " + (await caches.keys()).join(", "));
+  } catch (e) {
+    log(false, "Service worker en échec : " + e.message);
+  }
+
+  setTimeout(() => {
+    if (!evt) log(null, "Aucun événement d'installation reçu après 5 s.");
+  }, 5000);
+})();
+</script>
+</body>
+</html>
