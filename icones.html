@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Générateur d'icônes</title></head>
+<body style="font-family:sans-serif;padding:20px">
+<h3>Cliquez sur chaque lien pour télécharger</h3>
+<div id="liens"></div>
+<script>
+function creer(taille, masquable, nom) {
+  const c = document.createElement("canvas");
+  c.width = c.height = taille;
+  const x = c.getContext("2d");
+  const k = taille / 512;
+
+  // Fond
+  x.fillStyle = "#1e3a5f";
+  if (masquable) {
+    x.fillRect(0, 0, taille, taille);   // plein cadre (Android l'arrondit lui-même)
+  } else {
+    x.beginPath();
+    x.roundRect(0, 0, taille, taille, 110 * k);
+    x.fill();
+  }
+
+  // Dessin centré
+  x.save();
+  x.translate(taille / 2, taille / 2);
+  x.scale(k, k);
+  x.translate(-280, -262);
+
+  x.fillStyle = "#fbbf24";                       // soleil
+  x.beginPath(); x.arc(190, 190, 70, 0, Math.PI * 2); x.fill();
+
+  x.fillStyle = "#e2e8f0";                       // nuage
+  x.beginPath(); x.ellipse(290, 320, 150, 85, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.arc(230, 290, 70, 0, Math.PI * 2); x.fill();
+  x.beginPath(); x.arc(320, 270, 80, 0, Math.PI * 2); x.fill();
+  x.restore();
+
+  c.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = nom;
+    a.textContent = "⬇️ " + nom;
+    a.style.display = "block";
+    a.style.margin = "10px 0";
+    document.getElementById("liens").appendChild(a);
+  });
+}
+creer(192, false, "icon-192.png");
+creer(512, false, "icon-512.png");
+creer(512, true,  "icon-maskable-512.png");
+</script>
+</body>
+</html>

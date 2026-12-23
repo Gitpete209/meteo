@@ -1,5 +1,8 @@
-const CACHE = "meteo-v1";
-const FICHIERS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
+const CACHE = "meteo-v2";
+const FICHIERS = [
+  "./", "./index.html", "./manifest.webmanifest",
+  "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"
+];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)));
@@ -14,7 +17,6 @@ self.addEventListener("activate", e => {
   );
 });
 
-// Fichiers de l'appli uniquement (pas les appels météo) : réseau d'abord, cache en secours
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
