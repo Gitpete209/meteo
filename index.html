@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Météo</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; min-height: 100vh;
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(160deg, #0f172a, #1e3a5f);
+    color: #e2e8f0;
+  }
+  .carte {
+    max-width: 420px; margin: 0 auto 16px; padding: 20px;
+    background: rgba(255,255,255,0.08); border-radius: 20px;
+  }
+  h2 { margin: 0 0 12px; font-size: .85rem; font-weight: 500; opacity: .6; text-transform: uppercase; letter-spacing: .05em; }
+
+  /* Barre du haut */
+  #barre { display: flex; gap: 8px; align-items: center; }
+  select, input, button {
+    font: inherit; color: inherit; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.1); border-radius: 12px; padding: 10px 12px;
+  }
+  select { flex: 1; min-width: 0; }
+  select option { color: #000; }
+  button { cursor: pointer; }
+  button:active { background: rgba(255,255,255,.25); }
+  #btnRefresh.tourne { animation: tour 1s linear infinite; }
+  @keyframes tour { to { transform: rotate(360deg); } }
+
+  #gestion { display: none; margin-top: 12px; }
+  #gestion.ouvert { display: block; }
+  #gestion .ligne { display: flex; gap: 8px; margin-bottom: 8px; }
+  #gestion input { flex: 1; min-width: 0; }
+  #msg { font-size: .85rem; min-height: 1.2em; margin: 4px 0 0; color: #fbbf24; }
+
+  #principal { display: flex; align-items: center; justify-content: space-between; }
+  #icone { font-size: 4.5rem; }
+  #temp { font-size: 3.5rem; font-weight: 300; margin: 0; }
+  #desc { margin: 4px 0 0; opacity: .9; }
+  .details { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 14px; font-size: .9rem; opacity: .85; }
+
+  #heures { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+  .heure { flex: 0 0 auto; width: 64px; text-align: center; padding: 10px 0; background: rgba(255,255,255,.06); border-radius: 14px; }
+  .heure .h { font-size: .8rem; opacity: .7; }
+  .heure .i { font-size: 1.6rem; margin: 4px 0; }
+  .heure .t { font-weight: 600; }
+  .heure .p { font-size: .75rem; color: #7dd3fc; min-height: 1em; }
+
+  .jour { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .jour:last-child { border: none; }
+  .jour .nom { flex: 1; text-transform: capitalize; }
+  .jour .ico { font-size: 1.6rem; width: 44px; text-align: center; }
+  .jour .pluie { width: 56px; font-size: .85rem; color: #7dd3fc; text-align: right; }
+  .jour .temps { width: 76px; text-align: right; }
+  .min { opacity: .6; }
+
+  #soleil { display: flex; justify-content: space-around; text-align: center; }
+  #soleil .val { font-size: 1.4rem; font-weight: 300; }
+  #soleil .lib { font-size: .8rem; opacity: .7; }
+
+  #maj { text-align: center; font-size: .8rem; opacity: .6; }
+  #maj.horsligne { color: #fbbf24; opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="carte">
+  <div id="barre">
+    <select id="choixVille" aria-label="Ville"></select>
+    <button id="btnRefresh" title="Actualiser">⟳</button>
+    <button id="btnGerer" title="Gérer les villes">⚙️</button>
+  </div>
+  <div id="gestion">
+    <div class="ligne">
+      <input id="nouvelleVille" placeholder="Ajouter une ville…" autocomplete="off">
+      <button id="btnAjouter">Ajouter</button>
+    </div>
+    <button id="btnSupprimer">🗑️ Supprimer la ville affichée</button>
+  </div>
+  <p id="msg"></p>
+</div>
+
+<div class="carte">
+  <div id="principal">
+    <div>
+      <p id="temp">…</p>
+      <p id="desc"></p>
+    </div>
+    <div id="icone"></div>
+  </div>
+  <div class="details">
+    <span id="ressenti"></span>
+    <span id="humidite"></span>
+    <span id="vent"></span>
+  </div>
+</div>
+
+<div class="carte">
+  <h2>Prochaines heures</h2>
+  <div id="heures"></div>
+</div>
+
+<div class="carte">
+  <h2>Prévisions</h2>
+  <div id="previsions"></div>
+</div>
+
+<div class="carte">
+  <h2>Soleil (aujourd'hui)</h2>
+  <div id="soleil"></div>
+</div>
+
+<p id="maj"></p>
+
+<script>
+/* ---------- Réglages et mémoire ---------- */
+const VILLES_DEFAUT = ["Paris"];
+
+let villes = lire("villes") || VILLES_DEFAUT;
+let ville = localStorage.getItem("villeActive");
+if (!ville || !villes.includes(ville)) ville = villes[0];
+
+function lire(cle) {
+  try { return JSON.parse(localStorage.getItem(cle)); } catch (e) { return null; }
+}
+function cleCache(v) { return "meteo_" + v.toLowerCase(); }
+function urlApi(v) { return "https://wttr.is/" + encodeURIComponent(v) + "?format=j1&lang=fr"; }
+function sauverVilles() {
+  localStorage.setItem("villes", JSON.stringify(villes));
+  localStorage.setItem("villeActive", ville);
+}
+function $(id) { return document.getElementById(id); }
+function message(t) { $("msg").textContent = t || ""; }
+
+/* ---------- Outils d'affichage ---------- */
+function emoji(code, nuit) {
+  code = Number(code);
+  if (code === 113) return nuit ? "🌙" : "☀️";
+  if (code === 116) return nuit ? "☁️" : "⛅";
+  if (code === 119 || code === 122) return "☁️";
+  if ([143, 248, 260].includes(code)) return "🌫️";
+  if ([200, 386, 389, 392, 395].includes(code)) return "⛈️";
+  if ([179, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371].includes(code)) return "❄️";
+  if ([182, 185, 281, 284, 311, 314, 317, 320, 350, 362, 365, 374, 377].includes(code)) return "🌨️";
+  if ([176, 263, 266, 293, 296, 353].includes(code)) return "🌦️";
+  if ([299, 302, 305, 308, 356, 359].includes(code)) return "🌧️";
+  return "🌡️";
+}
+function texte(obj) {
+  return (obj.lang_fr && obj.lang_fr[0] && obj.lang_fr[0].value) || obj.weatherDesc[0].value;
+}
+function h24(s) {
+  const m = String(s || "").match(/(\d+):(\d+)\s*(AM|PM)/i);
+  if (!m) return s || "–";
+  let h = Number(m[1]) % 12;
+  if (m[3].toUpperCase() === "PM") h += 12;
+  return String(h).padStart(2, "0") + "h" + m[2];
+}
+function dateHeure(jourTxt, heure) {
+  const [a, m, j] = jourTxt.split("-").map(Number);
+  return new Date(a, m - 1, j, heure);
+}
+
+/* ---------- Liste des villes ---------- */
+function remplirListe() {
+  const sel = $("choixVille");
+  sel.innerHTML = "";
+  villes.forEach(v => {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = "📍 " + v;
+    if (v === ville) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+
+/* ---------- Affichage ---------- */
+function vider() {
+  ["temp", "desc", "icone", "ressenti", "humidite", "vent", "maj"].forEach(i => $(i).textContent = "");
+  ["heures", "previsions", "soleil"].forEach(i => $(i).innerHTML = "");
+  $("temp").textContent = "Aucune donnée";
+}
+
+function afficher(horsLigne) {
+  const stock = lire(cleCache(ville));
+  if (!stock) { vider(); return; }
+  const { data, date } = stock;
+  const c = data.current_condition[0];
+  const maintenant = new Date();
+  const hNow = maintenant.getHours();
+  const nuitNow = hNow < 7 || hNow >= 19;
+
+  $("temp").textContent = c.temp_C + "°";
+  $("icone").textContent = emoji(c.weatherCode, nuitNow);
+  $("desc").textContent = texte(c);
+  $("ressenti").textContent = "Ressenti " + c.FeelsLikeC + "°";
+  $("humidite").textContent = "💧 " + c.humidity + " %";
+  $("vent").textContent = "💨 " + c.windspeedKmph + " km/h";
+
+  const tranches = [];
+  data.weather.forEach(j => {
+    (j.hourly || []).forEach(h => {
+      const heure = Number(h.time) / 100;
+      const d = dateHeure(j.date, heure);
+      if (d.getTime() >= maintenant.getTime() - 3 * 3600 * 1000) tranches.push({ heure, h });
+    });
+  });
+  $("heures").innerHTML = tranches.slice(0, 9).map(x => {
+    const nuit = x.heure < 7 || x.heure >= 19;
+    const pluie = Number(x.h.chanceofrain) || 0;
+    return `<div class="heure">
+      <div class="h">${String(x.heure).padStart(2, "0")}h</div>
+      <div class="i">${emoji(x.h.weatherCode, nuit)}</div>
+      <div class="t">${x.h.tempC}°</div>
+      <div class="p">${pluie > 0 ? "💧" + pluie + "%" : ""}</div>
+    </div>`;
+  }).join("");
+
+  $("previsions").innerHTML = data.weather.map(j => {
+    const midi = j.hourly[4] || j.hourly[0];
+    const pluieMax = Math.max(...j.hourly.map(h => Number(h.chanceofrain) || 0));
+    const nom = dateHeure(j.date, 12).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" });
+    return `<div class="jour">
+      <span class="nom">${nom}</span>
+      <span class="ico">${emoji(midi.weatherCode, false)}</span>
+      <span class="pluie">${pluieMax > 0 ? "💧" + pluieMax + "%" : ""}</span>
+      <span class="temps">${j.maxtempC}° <span class="min">${j.mintempC}°</span></span>
+    </div>`;
+  }).join("");
+
+  const astro = data.weather[0].astronomy && data.weather[0].astronomy[0];
+  $("soleil").innerHTML = astro
+    ? `<div><div class="val">🌅 ${h24(astro.sunrise)}</div><div class="lib">Lever</div></div>
+       <div><div class="val">🌇 ${h24(astro.sunset)}</div><div class="lib">Coucher</div></div>`
+    : "Indisponible";
+
+  const maj = $("maj");
+  maj.textContent = (horsLigne ? "⚠️ Hors-ligne, données du " : "Mis à jour : ") + date;
+  maj.className = horsLigne ? "horsligne" : "";
+}
+
+/* ---------- Récupération des données ---------- */
+async function recuperer(v) {
+  const r = await fetch(urlApi(v));
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const data = await r.json();
+  if (!data || !data.current_condition || !data.weather) throw new Error("Lieu inconnu");
+  localStorage.setItem(cleCache(v), JSON.stringify({
+    data, date: new Date().toLocaleString("fr-FR")
+  }));
+}
+
+async function charger() {
+  const v = ville;
+  $("btnRefresh").classList.add("tourne");
+  try {
+    await recuperer(v);
+    if (v === ville) afficher(false);
+  } catch (e) {
+    if (v === ville) afficher(true);
+  }
+  $("btnRefresh").classList.remove("tourne");
+}
+
+/* ---------- Actions de l'utilisateur ---------- */
+$("btnRefresh").onclick = () => { message(""); charger(); };
+
+$("choixVille").onchange = e => {
+  ville = e.target.value;
+  sauverVilles();
+  message("");
+  afficher(false);
+  charger();
+};
+
+$("btnGerer").onclick = () => $("gestion").classList.toggle("ouvert");
+
+async function ajouterVille() {
+  const saisie = $("nouvelleVille").value.trim();
+  if (!saisie) return;
+  const existante = villes.find(v => v.toLowerCase() === saisie.toLowerCase());
+  if (existante) {
+    ville = existante;
+  } else {
+    message("Vérification de « " + saisie + " »…");
+    try {
+      await recuperer(saisie);
+    } catch (e) {
+      message("Impossible d'ajouter « " + saisie + " » (lieu inconnu ou pas de réseau).");
+      return;
+    }
+    villes.push(saisie);
+    ville = saisie;
+  }
+  sauverVilles();
+  remplirListe();
+  $("nouvelleVille").value = "";
+  message("");
+  afficher(false);
+}
+$("btnAjouter").onclick = ajouterVille;
+$("nouvelleVille").addEventListener("keydown", e => { if (e.key === "Enter") ajouterVille(); });
+
+$("btnSupprimer").onclick = () => {
+  if (villes.length <= 1) { message("Il faut garder au moins une ville."); return; }
+  if (!confirm("Supprimer « " + ville + " » ?")) return;
+  localStorage.removeItem(cleCache(ville));
+  villes = villes.filter(v => v !== ville);
+  ville = villes[0];
+  sauverVilles();
+  remplirListe();
+  message("");
+  afficher(false);
+  charger();
+};
+
+/* ---------- Démarrage ---------- */
+remplirListe();
+afficher(false);   // affichage immédiat depuis le cache
+charger();         // puis mise à jour si le réseau répond
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
